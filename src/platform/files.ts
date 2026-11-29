@@ -109,6 +109,12 @@ export function dirName(path: string): string {
   return at >= 0 ? path.slice(0, at) : ''
 }
 
+/** `C:\…` · `C:/…` · `\\서버\…` · `/…`. 상대 경로는 앱이 어느 폴더에서 켜졌는지에 따라
+ *  가리키는 곳이 달라진다 — 바깥(AI 연결)에서 받은 경로는 이것만 받는다. */
+export function isAbsolutePath(path: string): boolean {
+  return /^([a-z]:[\\/]|\\\\|\/)/i.test(path)
+}
+
 /** 확장자를 떼어낸 이름. `내 보드.mjb.json` -> `내 보드` */
 export function stemOf(path: string): string {
   return baseName(path).replace(/\.mjb\.json$/i, '').replace(/\.json$/i, '')

@@ -96,6 +96,16 @@ fn toggle<R: Runtime>(app: &AppHandle<R>) {
         return;
     }
 
+    summon(app);
+}
+
+/// 숨어 있든 최소화돼 있든 창을 불러내 맨 앞에 세운다.
+/// 단축키 말고도 쓰는 곳이 있다 — 두 번째로 실행했을 때, AI 가 "보여 줘" 했을 때.
+pub fn summon<R: Runtime>(app: &AppHandle<R>) {
+    let Some(window) = app.get_webview_window("main") else {
+        return;
+    };
+
     let _ = window.show();
     let _ = window.unminimize();
     let _ = window.set_focus();

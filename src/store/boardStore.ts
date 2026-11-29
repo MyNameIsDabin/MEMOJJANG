@@ -34,7 +34,7 @@ interface Snapshot {
 
 const UNDO_LIMIT = 50
 
-const DEFAULT_ACCENT: Record<NoteKind, AccentKey> = {
+export const DEFAULT_ACCENT: Record<NoteKind, AccentKey> = {
   todo: 'mint',
   memo: 'butter',
   image: 'sky',
@@ -88,6 +88,8 @@ interface BoardState {
   removeNotes: (ids: string[]) => void
   duplicateNotes: (ids: string[]) => void
   raise: (id: string) => void
+  /** 바깥(AI 연결)에서 고친 노트·스티커를 통째로 받아들인다. 한 번이 되돌리기 한 칸이다. */
+  applyExternal: (notes: Note[], stickers: Sticker[]) => void
 
   /** 스티커를 캔버스 배경 위(월드 좌표)에 새로 붙인다. */
   addSticker: (assetId: string, world: { x: number; y: number }) => string
@@ -113,7 +115,7 @@ interface BoardState {
 }
 
 /** 이미지는 원본 비례를 지키되 처음 붙일 때 너무 커지지 않게 가둔다. */
-function fitImage(naturalW: number, naturalH: number) {
+export function fitImage(naturalW: number, naturalH: number) {
   const MAX = 420
   const MIN = 120
   if (!naturalW || !naturalH) return DEFAULT_SIZE.image
@@ -502,6 +504,23 @@ export const useBoard = create<BoardState>()((set, get) => {
           ...s.stickers,
           [id]: { ...sticker, noteId: null, x: Math.round(world.x), y: Math.round(world.y), layer: 'behind' },
         },
+      }))
+    },
+
+    applyExternal: (notes, stickers) => {
+      get().commit()
+      /* 바뀌지 않은 노트는 같은 객체 그대로 들어온다. 노트마다 자기 것만 구독하므로
+         고친 노트만 다시 그려진다 — 통째로 갈아 끼워도 화면 전체가 깜빡이지 않는다. */
+      const nextNotes: Record<string, Note> = {}
+      for (const n of notes) nextNotes[n.id] = n
+      const nextStickers: Record<string, Sticker> = {}
+      for (const st of stickers) nextStickers[st.id] = st
+      set((s) => ({
+        notes: nextNotes,
+        noteIds: notes.map((n) => n.id),
+        stickers: nextStickers,
+        stickerIds: stickers.map((st) => st.id),
+        selection: s.selection.filter((id) => nextNotes[id]),
       }))
     },
 

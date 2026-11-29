@@ -145,6 +145,44 @@ Whatever folded away still works from the `⋯` menu.
 - **Lives in the tray · always on top** — closing leaves it in the tray, and it can be pinned above other windows.
 - **Start with the computer** — comes up in the tray without opening a window. **Off by default**; turn it on in the settings.
 - **Clipboard collecting** — piles up everything you copy onto the board. It's handy, but it's **off by default** for privacy.
+- **AI connection (MCP)** — AI apps such as Claude Code and Claude Desktop can find, read and edit your notes.
+  **Off by default**, and you can allow reading only. Details [below](#working-with-ai-mcp).
+
+## Working with AI (MCP)
+
+AI apps that speak **MCP**, such as Claude Code and Claude Desktop, can find, read and edit Memojjang's notes.
+Just ask in plain words: "What's due today?", "Turn this meeting memo into markdown and pull the action items into a new todo note",
+"Move the links on my work canvas over to my personal one".
+
+1. In **Settings → AI connection (MCP)**, choose **Read only** or **Read & write**.
+2. Copy the command shown below it and register it with your AI app. The path to Memojjang is already filled in.
+   - **Claude Code** — paste it into a terminal. Once is enough; it works from any folder.
+     ```
+     claude mcp add --scope user memojjang -- "C:\Users\…\AppData\Local\Memojjang\memojjang.exe" mcp
+     ```
+   - **Claude Desktop and others** — add it under `mcpServers` in the config file (`claude_desktop_config.json`).
+
+What the AI can do:
+
+| Tool | What it does |
+| --- | --- |
+| `list_canvases` · `list_notes` · `read_notes` | Look over canvases and notes, read their contents |
+| `search_notes` · `list_todos` | Search, gather todo items by deadline |
+| `get_image` | Let the AI look at an image note itself |
+| `show_in_app` | Bring Memojjang forward and show a canvas or note |
+| `create_note` · `create_image_note` | Make todo · memo · link · image notes — placed in a free spot of your current view, sized to their contents |
+| `update_note` | Title · color · position · size, and a memo's text and **view** (plain → markdown and so on) |
+| `convert_note` | Change a note's **kind** — memo ↔ todo ↔ links |
+| `edit_todo_items` · `edit_links` | Add · change · tick off · set deadlines · remove · reorder items |
+| `delete_notes` · `transfer_notes` | Delete, move or copy to another canvas |
+| `create_canvas` · `rename_canvas` | Make a canvas · rename one |
+
+- **Whatever the AI does on the canvas you're looking at can be undone with `Ctrl+Z`.** A short line at the bottom says what changed.
+  Canvases in other tabs are edited as files, so there's no undo history for them.
+- If Memojjang isn't running, it starts **in the tray, without a window,** the first time the AI calls it.
+- The connection only opens inside this computer (`127.0.0.1`) and needs a key that's made fresh each time it opens.
+  The key lives in the app data folder, which only you can read.
+- Still, **whatever the AI reads goes to that AI service.** That's why it's off by default, and why you can allow reading only.
 
 ## Shortcuts
 
@@ -241,6 +279,11 @@ src/
     confirm.ts          the shared "are you sure" popup for things that can't be undone
     ThemeEditor.tsx     editing colors one at a time and resetting them
     MemoRules.tsx       managing the view-detection rules
+  mcp/                  the AI connection — where tool calls are handled
+    tools.json          the tools the AI can call and their descriptions (read by both the bridge and the app)
+    host.ts             takes calls handed over by Rust, one at a time, and answers them
+    handlers.ts         the tools themselves
+    target.ts           finding the canvas — the one on screen goes through the store, others are edited as locked files
 src-tauri/src/
   lib.rs                plugin registration, close behavior, commands
   files.rs              reading, writing and listing at arbitrary paths (outside the fs plugin's scope)
@@ -250,6 +293,8 @@ src-tauri/src/
   autostart.rs          starting with the computer (the registry Run key)
   hotkey.rs             registering the global shortcut and pulling the window forward
   clipboard_watch.rs    the clipboard watching thread
+  mcp_bridge.rs         `memojjang.exe mcp` — the bridge that speaks MCP with AI apps over stdin/stdout
+  mcp_host.rs           the door inside the app — hands the bridge's calls to the frontend (127.0.0.1 + a token)
 ```
 
 One coordinate rule is all you need to read the canvas code:
@@ -282,6 +327,7 @@ Only the app's own state stays in `%APPDATA%\com.memojjang.app\`:
 ```
 settings.json     settings like font, theme and shortcut
 workspace.json    which canvases you had open (a list of paths)
+mcp.json          only while the AI connection is on — the port and key the bridge looks for
 ```
 
 Deleting that folder doesn't lose any memos — only the tab list, and you can just open the canvas files again.

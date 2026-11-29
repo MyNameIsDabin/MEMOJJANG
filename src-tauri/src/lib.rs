@@ -8,6 +8,9 @@ mod clipboard_watch;
 mod files;
 #[cfg(desktop)]
 mod hotkey;
+#[cfg(desktop)]
+mod mcp_bridge;
+mod mcp_host;
 mod net;
 #[cfg(desktop)]
 mod tray;
@@ -77,7 +80,30 @@ fn set_autostart(_enabled: bool) -> Result<(), String> {
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let context = tauri::generate_context!();
+
+    /* AI 앱이 `mcp` 인자로 띄운 것이면 창 없이 중계로만 돈다(mcp_bridge.rs).
+       식별자와 판 번호는 설정에서 그대로 가져온다 — 앱 데이터 폴더가 식별자로 정해지므로,
+       식별자를 바꾼 빌드에서도 중계와 앱이 같은 폴더를 보게 된다. */
+    #[cfg(desktop)]
+    if mcp_bridge::requested() {
+        let identifier = context.config().identifier.clone();
+        let version = context.config().version.clone().unwrap_or_default();
+        std::process::exit(mcp_bridge::run(&identifier, &version));
+    }
+
+    let builder = tauri::Builder::default();
+
+    // 맨 먼저 걸어야 한다. 두 번째로 뜬 쪽이 다른 플러그인을 띄우기 전에 물러나야 하기 때문이다.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
+        // 사용자가 다시 실행했으면 이미 떠 있는 창을 불러 준다. 중계가 트레이로 띄우려던 것이면 가만히 둔다.
+        if !args.iter().any(|arg| arg == autostart::TRAY_ARG) {
+            hotkey::summon(app);
+        }
+    }));
+
+    builder
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_clipboard_manager::init())
@@ -147,8 +173,18 @@ pub fn run() {
             capture::begin_capture,
             capture::expand_capture,
             capture::crop_capture,
-            capture::end_capture
+            capture::end_capture,
+            mcp_host::set_mcp_enabled,
+            mcp_host::mcp_reply,
+            mcp_host::mcp_launch_path,
+            mcp_host::mcp_summon
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(context)
+        .expect("error while building tauri application")
+        .run(|_app, event| {
+            // 문 번호를 남겨 두면 중계가 이미 없는 앱을 두드리다 늦어진다.
+            if let tauri::RunEvent::Exit = event {
+                mcp_host::stop();
+            }
+        });
 }

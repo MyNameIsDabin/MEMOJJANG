@@ -83,6 +83,12 @@ export const SCALE_OPTIONS: { value: number; label: string }[] = [
   { value: 3, label: '300%' },
 ]
 
+/** AI 연결(MCP)을 어디까지 열어 둘지.
+ *  - `off`  — 문을 열지 않는다. AI 앱이 불러도 아무것도 넘기지 않는다.
+ *  - `read` — 찾고 읽기만. 화면에 보여 주는 것까지는 된다.
+ *  - `full` — 만들고 고치고 지우기까지. */
+export type McpAccess = 'off' | 'read' | 'full'
+
 export interface Settings {
   /** 화면 글자를 어느 말로 보여 줄지. 적어 둔 메모는 건드리지 않는다. */
   locale: Locale
@@ -122,6 +128,11 @@ export interface Settings {
 
   /** 꾸미기 스티커 보관함. 캔버스가 아니라 앱에 딸린다 — 여러 캔버스에서 함께 쓴다. */
   stickerAssets: StickerAsset[]
+
+  /** AI 연결. 메모가 바깥 서비스로 나가는 일이라 클립보드 모으기처럼 기본은 꺼 둔다.
+   *  중계(`memojjang.exe mcp`)도 이 값을 settings.json 에서 직접 읽는다 — 앱이 꺼져 있을 때
+   *  띄울지 말지를 그걸로 가리므로 이름을 바꾸면 그쪽(src-tauri/src/mcp_bridge.rs)도 바꿔야 한다. */
+  mcpAccess: McpAccess
 }
 
 export const DEFAULT_HOTKEY = 'CommandOrControl+Shift+Space'
@@ -156,6 +167,7 @@ export const DEFAULT_SETTINGS: Settings = {
   memoUserRules: [],
   userFonts: [],
   stickerAssets: [],
+  mcpAccess: 'off',
 }
 
 export const GRID_SIZE = 24
@@ -212,6 +224,7 @@ export function pickSettings(s: SettingsState): Settings {
   const { alwaysOnTop, minimizeToTray, clipboardWatch, globalHotkey, captureHotkey } = s
   const { hideOnCapture, themeColors } = s
   const { memoAutoDetect, memoDisabledBuiltins, memoUserRules, userFonts, stickerAssets } = s
+  const { mcpAccess } = s
   return {
     locale,
     font,
@@ -231,6 +244,7 @@ export function pickSettings(s: SettingsState): Settings {
     memoUserRules,
     userFonts,
     stickerAssets,
+    mcpAccess,
   }
 }
 

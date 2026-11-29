@@ -12,6 +12,7 @@ import {
   setGlobalHotkey,
 } from '../platform/window'
 import { describeError, notify } from '../ui/toast'
+import { applyMcpAccess } from '../mcp/host'
 import { t } from '../i18n'
 
 const SAVE_DELAY = 600
@@ -85,6 +86,12 @@ export function startSettingsEffects(): () => void {
       setCaptureHotkey(next.captureHotkey).catch((err) => {
         console.error('[hotkey] 캡처 단축키 등록 실패', err)
         notify(t('canvas.hotkeyFailed', { reason: describeError(err) }), 'error')
+      })
+    }
+    if (first || next.mcpAccess !== prev?.mcpAccess) {
+      applyMcpAccess(next.mcpAccess).catch((err) => {
+        console.error('[mcp] AI 연결 열기 실패', err)
+        notify(t('settings.mcpFailed', { reason: describeError(err) }), 'error')
       })
     }
   }

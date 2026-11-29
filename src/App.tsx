@@ -17,6 +17,7 @@ import { useUi } from './store/uiStore'
 import { loadSettings } from './store/settingsStore'
 import { startBoardAutosave, startSettingsEffects } from './store/effects'
 import { listenForCaptureHotkey } from './actions/capture'
+import { startMcpHost } from './mcp/host'
 import { useShortcuts } from './hooks/useShortcuts'
 import { useClipboardWatch } from './hooks/useClipboardWatch'
 import { useChromeMetrics } from './hooks/useChromeMetrics'
@@ -35,6 +36,8 @@ export default function App() {
   const capture = useUi((s) => s.capture)
 
   useEffect(() => {
+    // AI 연결은 설정보다 먼저 듣기 시작한다 — 설정이 문을 열자마자 호출이 들어올 수 있다.
+    const stopMcp = startMcpHost()
     // 구독을 먼저 걸어야 아래의 hydrate 가 설정 반영을 놓치지 않는다.
     const stopSettings = startSettingsEffects()
     const stopAutosave = startBoardAutosave()
@@ -46,6 +49,7 @@ export default function App() {
     })()
 
     return () => {
+      stopMcp()
       stopSettings()
       stopAutosave()
       stopCaptureHotkey()

@@ -38,9 +38,40 @@ export function emptyCanvas(name: string): CanvasDoc {
   return { version: CANVAS_VERSION, name, notes: [], viewport: { x: 0, y: 0, zoom: 1 } }
 }
 
+/* ── 파일 하나에 한 사람씩 ────────────────────────────────────────────
+   AI 연결은 화면에 올라와 있지 않은 캔버스를 파일째 읽고 고쳐 쓴다(src/mcp/target.ts).
+   그 사이에 사용자가 그 탭으로 옮겨 가면 반쯤 고친 파일을 읽거나, 읽어 간 뒤에 우리가 덮어써서
+   한쪽이 사라진다. 그래서 같은 파일에 대한 읽기·쓰기를 한 줄로 세운다. 겨룰 일이 없으면
+   마이크로태스크 하나만큼만 늦어진다. */
+
+const fileLocks = new Map<string, Promise<unknown>>()
+
+/** Windows 경로는 대소문자도 구분자도 가리지 않는다. 같은 파일은 같은 열쇠가 되게 한다. */
+export function canvasKey(path: string): string {
+  return path.replace(/\//g, '\\').toLowerCase()
+}
+
+/** 이 파일을 다른 누구도 읽고 쓰지 않는 동안 work 를 돌린다.
+ *  안에서는 readCanvasNow / writeCanvasNow 를 쓴다 — 잠긴 것을 다시 잠그면 영영 기다린다. */
+export function withCanvasLock<T>(path: string, work: () => Promise<T>): Promise<T> {
+  const key = canvasKey(path)
+  const run = (fileLocks.get(key) ?? Promise.resolve()).catch(() => {}).then(work)
+  const tail = run.catch(() => {})
+  fileLocks.set(key, tail)
+  void tail.then(() => {
+    if (fileLocks.get(key) === tail) fileLocks.delete(key)
+  })
+  return run
+}
+
 /** 파일이 없으면 null, 내용이 깨졌으면 예외. 둘은 다르게 다뤄야 한다 —
  *  없는 건 새로 만들면 되지만, 깨진 건 덮어쓰기 전에 사용자에게 알려야 한다. */
-export async function readCanvas(path: string): Promise<CanvasDoc | null> {
+export function readCanvas(path: string): Promise<CanvasDoc | null> {
+  return withCanvasLock(path, () => readCanvasNow(path))
+}
+
+/** readCanvas 와 같되 잠그지 않는다. withCanvasLock 안에서만 쓴다. */
+export async function readCanvasNow(path: string): Promise<CanvasDoc | null> {
   const raw = await files.readText(path)
   if (raw === null) return null
 
@@ -111,7 +142,12 @@ function upgradeNote(raw: unknown): Note | null {
   } as Note
 }
 
-export async function writeCanvas(path: string, doc: CanvasDoc): Promise<void> {
+export function writeCanvas(path: string, doc: CanvasDoc): Promise<void> {
+  return withCanvasLock(path, () => writeCanvasNow(path, doc))
+}
+
+/** writeCanvas 와 같되 잠그지 않는다. withCanvasLock 안에서만 쓴다. */
+export async function writeCanvasNow(path: string, doc: CanvasDoc): Promise<void> {
   await files.writeText(path, JSON.stringify(doc, null, 2))
 }
 
@@ -135,13 +171,18 @@ function mimeFor(key: string): string {
   return 'image/png'
 }
 
+/** 우리가 짓는 그림 이름 — 아래 OUR_IMAGE 와 꼴이 맞아야 청소기가 알아본다. */
+function newImageKey(extension: string): string {
+  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${extension}`
+}
+
 /** 그림을 캔버스 옆에 저장하고 본문에 남길 파일 이름을 돌려준다. */
 export async function saveCanvasImage(
   canvasPath: string,
   bytes: Uint8Array,
   mime: string,
 ): Promise<string> {
-  const key = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}.${extensionFor(mime)}`
+  const key = newImageKey(extensionFor(mime))
   const target = imagePathOf(canvasPath, key)
   const base64 = bytesToBase64(bytes)
 
@@ -149,6 +190,26 @@ export async function saveCanvasImage(
   // 방금 만든 그림은 바로 화면에 뜨므로 다시 읽지 않도록 미리 담아 둔다.
   urlCache.set(target, URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })))
   return key
+}
+
+/** 그림의 원본 바이트(base64)와 종류. 없으면 null. */
+export async function readCanvasImage(
+  canvasPath: string,
+  key: string,
+): Promise<{ base64: string; mime: string } | null> {
+  const base64 = await files.readBinary(imagePathOf(canvasPath, key)).catch(() => null)
+  return base64 ? { base64, mime: mimeFor(key) } : null
+}
+
+/** 그림 한 장을 다른 캔버스 옆으로 옮겨 담고 새 이름을 돌려준다.
+ *  이름을 새로 짓는 이유: 받는 쪽 `.assets` 에 같은 이름이 이미 있을 수 있다. */
+export async function copyCanvasImage(fromCanvas: string, toCanvas: string, key: string): Promise<string> {
+  const base64 = await files.readBinary(imagePathOf(fromCanvas, key))
+  if (!base64) throw new Error(t('err.imageMissing', { key }))
+  const extension = key.split('.').pop() || 'png'
+  const next = newImageKey(extension)
+  await files.writeBinary(imagePathOf(toCanvas, next), base64)
+  return next
 }
 
 export async function canvasImageUrl(canvasPath: string, key: string): Promise<string | null> {
@@ -176,6 +237,14 @@ export async function canvasImageUrl(canvasPath: string, key: string): Promise<s
  *  있을 수도 있는데, 그것까지 지우면 남의 물건을 버리는 셈이다. */
 const OUR_IMAGE = /^[0-9a-z]+-[0-9a-z]{6}\.(png|jpe?g|gif|webp)$/i
 
+/** 이보다 어린 그림은 치우지 않는다. 그림 파일은 노트보다 먼저 쓰인다 — AI 가 다른 탭에 그림 노트를
+ *  만들거나 옮기는 도중에 사용자가 그 탭을 열면, 방금 읽은 문서에는 아직 그 노트가 없다.
+ *  정말 버려진 것이면 다음에 열 때 치워진다. */
+const SWEEP_GRACE = 10 * 60 * 1000
+
+/** 그림 이름 앞머리가 지은 시각이다(newImageKey). 파일을 열어 보지 않고도 나이를 안다. */
+const bornAt = (name: string) => parseInt(name.split('-')[0], 36)
+
 /** 아무 노트도 가리키지 않는 그림 파일을 치운다.
  *
  *  노트를 지울 때 그림까지 바로 지우면 Ctrl+Z 로 노트는 돌아와도 그림이 없다.
@@ -185,10 +254,12 @@ const OUR_IMAGE = /^[0-9a-z]+-[0-9a-z]{6}\.(png|jpe?g|gif|webp)$/i
 export async function sweepCanvasImages(canvasPath: string, doc: CanvasDoc): Promise<void> {
   const keep = new Set(doc.notes.filter((n) => n.kind === 'image').map((n) => n.file))
   const dir = assetsDirOf(canvasPath)
+  const now = Date.now()
 
   const names = await files.list(dir).catch(() => [] as string[])
   for (const name of names) {
     if (keep.has(name) || !OUR_IMAGE.test(name)) continue
+    if (now - bornAt(name) < SWEEP_GRACE) continue
     const target = joinPath(dir, name)
     const cached = urlCache.get(target)
     if (cached?.startsWith('blob:')) URL.revokeObjectURL(cached)

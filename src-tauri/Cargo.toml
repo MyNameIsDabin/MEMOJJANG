@@ -35,6 +35,15 @@ serde_json = "1"
 # 클립보드 감시 스레드에서 직접 읽기 위해 (프론트로 왕복하면 큰 이미지가 IPC 를 막는다)
 arboard = "3"
 image = { version = "0.25", default-features = false, features = ["png", "jpeg"] }
+# AI 연결(MCP) — 중계가 Tauri 없이 앱 데이터 폴더를 찾고(mcp_bridge.rs),
+# 앱은 통로를 열 때마다 새 토큰을 짓는다(mcp_host.rs).
+dirs = "6"
+getrandom = "0.3"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+# 두 벌 뜨지 않게. 중계가 꺼져 있는 앱을 띄우는 사이에 사용자가 직접 켜도 하나만 남아야 한다 —
+# 둘이 같은 캔버스를 자동 저장하면 서로의 변경을 덮어쓴다.
+tauri-plugin-single-instance = "2"
 
 [target.'cfg(windows)'.dependencies]
 # GetClipboardSequenceNumber — 클립보드를 열지 않고 변경 여부만 싸게 확인한다
@@ -53,4 +62,6 @@ windows-sys = { version = "0.59", features = [
   "Win32_System_Memory",
   # 로그인할 때 함께 뜨게 하기 — HKCU 의 Run 키에 값 하나를 둔다 (autostart.rs 참고)
   "Win32_System_Registry",
+  # AI 연결 중계가 트레이로 띄우는 앱에 제 파이프를 물려주지 않게 (mcp_bridge.rs 참고)
+  "Win32_System_Console",
 ] }

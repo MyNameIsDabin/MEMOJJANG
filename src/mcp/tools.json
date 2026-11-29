@@ -1,0 +1,357 @@
+[
+  {
+    "name": "list_canvases",
+    "title": "List canvases",
+    "description": "List the canvases (tabs) open in Memojjang with their note counts, marking the one shown now. Also lists recently used canvases that are closed; you can pass their path as `canvas` to the other tools without opening them. Returns the current local time too.",
+    "inputSchema": { "type": "object", "properties": {} },
+    "annotations": { "title": "List canvases", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "list_notes",
+    "title": "List notes",
+    "description": "List the notes on one canvas, top to bottom, with a short preview of each: id, kind, title, memo view, todo progress, link count, position and size. Use read_notes for full contents.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Omit for the canvas shown in the app now." },
+        "kind": { "type": "string", "enum": ["todo", "memo", "link", "image"], "description": "Only notes of this kind." }
+      }
+    },
+    "annotations": { "title": "List notes", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "read_notes",
+    "title": "Read notes",
+    "description": "Read the full contents of notes by id: todo items (with item ids, done state and deadlines), memo text and view, links (with item ids), image size. Without `canvas`, the ids are looked up in every open canvas.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1, "description": "Note ids." },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path the notes are on. Optional." }
+      },
+      "required": ["ids"]
+    },
+    "annotations": { "title": "Read notes", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "search_notes",
+    "title": "Search notes",
+    "description": "Find notes whose title, text, todo items or links contain the query (case-insensitive substring). Searches every open canvas unless `canvas` is given. Returns a snippet around the first match.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "query": { "type": "string", "minLength": 1 },
+        "canvas": { "type": "string", "description": "Only this canvas (id, name or file path)." },
+        "limit": { "type": "integer", "minimum": 1, "maximum": 200, "description": "Most hits to return. Default 50." }
+      },
+      "required": ["query"]
+    },
+    "annotations": { "title": "Search notes", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "list_todos",
+    "title": "List todo items",
+    "description": "List todo items across todo notes: overdue first, then by deadline, then items without one. Each item carries its note id and item id for edit_todo_items. Searches every open canvas unless `canvas` is given, and returns the current local time so you can talk about deadlines.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "canvas": { "type": "string", "description": "Only this canvas (id, name or file path)." },
+        "include_done": { "type": "boolean", "description": "Also list finished items. Default false." },
+        "only_with_due": { "type": "boolean", "description": "Only items that have a deadline. Default false." }
+      }
+    },
+    "annotations": { "title": "List todo items", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "get_image",
+    "title": "Look at an image note",
+    "description": "Return the picture of an image note so you can see it. Large pictures are scaled down. Pen strokes the user drew over it in Memojjang are not included.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Image note id." },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Optional." }
+      },
+      "required": ["id"]
+    },
+    "annotations": { "title": "Look at an image note", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "show_in_app",
+    "title": "Show in Memojjang",
+    "description": "Bring the Memojjang window to the front and show a canvas, optionally centred on one note (which gets selected). Opens the canvas as a tab if it isn't open. Use it when the user wants to see something; don't call it just to read.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Omit to stay on the current canvas, or to go to wherever `note_id` is." },
+        "note_id": { "type": "string", "description": "Note to centre on." }
+      }
+    },
+    "annotations": { "title": "Show in Memojjang", "readOnlyHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "create_note",
+    "title": "Create a note",
+    "description": "Create a todo, memo or link note. Without x/y it goes in a free spot near the middle of the user's current view, sized to fit its contents. Memo text may be markdown: with view 'markdown' Memojjang renders headings, lists, '- [ ]' checkboxes and code blocks.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "kind": { "type": "string", "enum": ["todo", "memo", "link"] },
+        "title": { "type": "string", "description": "Shown in the note's title bar. Defaults to the kind's name." },
+        "body": { "type": "string", "description": "memo: the text." },
+        "view": {
+          "type": "string",
+          "enum": ["auto", "plain", "markdown", "code", "json", "html"],
+          "description": "memo: how to display the text. 'auto' (default) guesses from the text the way pasting does; html is shown in a sandboxed preview."
+        },
+        "items": {
+          "type": "array",
+          "description": "todo: checklist items.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": { "type": "string" },
+              "done": { "type": "boolean" },
+              "due": { "type": "string", "description": "Deadline, ISO 8601. Local time unless it has an offset; a date alone means the end of that day." },
+              "due_in_minutes": { "type": "number", "description": "Deadline as minutes from now." }
+            },
+            "required": ["text"]
+          }
+        },
+        "links": {
+          "type": "array",
+          "description": "link: bookmarks.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" },
+              "label": { "type": "string", "description": "Shown instead of the address. Empty shows the host name." }
+            },
+            "required": ["url"]
+          }
+        },
+        "accent": { "type": "string", "enum": ["butter", "mint", "peach", "sky", "lilac", "slate"], "description": "Title bar colour." },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Omit for the canvas shown now." },
+        "x": { "type": "number", "description": "Left edge in canvas coordinates." },
+        "y": { "type": "number", "description": "Top edge in canvas coordinates." },
+        "w": { "type": "number", "description": "Width. Minimum 140." },
+        "h": { "type": "number", "description": "Height. Minimum 80." }
+      },
+      "required": ["kind"]
+    },
+    "annotations": { "title": "Create a note", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "create_image_note",
+    "title": "Add a picture",
+    "description": "Put a picture on a canvas as an image note, from a local image file or an http(s) address. Only real pictures (png, jpeg, gif, webp, bmp) are accepted. The picture is copied next to the canvas file.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "path": { "type": "string", "description": "Absolute path of an image file on this computer." },
+        "url": { "type": "string", "description": "http(s) address of an image." },
+        "title": { "type": "string" },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Omit for the canvas shown now." },
+        "x": { "type": "number" },
+        "y": { "type": "number" }
+      }
+    },
+    "annotations": { "title": "Add a picture", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": true }
+  },
+  {
+    "name": "update_note",
+    "title": "Change a note",
+    "description": "Change a note's title, colour, folded state, position or size. For memos also the text and the view (plain, markdown, code, json, html) — e.g. view 'markdown' turns a plain-text memo into a rendered markdown one. For memo text give at most one of: body (replace everything), append (add to the end on a new line), edits (find-and-replace snippets; each `find` must match exactly once unless `all` is set). Todo items: use edit_todo_items. Links: edit_links. Changing the kind: convert_note.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Optional." },
+        "title": { "type": "string" },
+        "accent": { "type": "string", "enum": ["butter", "mint", "peach", "sky", "lilac", "slate"] },
+        "collapsed": { "type": "boolean", "description": "Fold the note down to its title bar." },
+        "x": { "type": "number" },
+        "y": { "type": "number" },
+        "w": { "type": "number" },
+        "h": { "type": "number" },
+        "view": { "type": "string", "enum": ["plain", "markdown", "code", "json", "html"], "description": "memo only." },
+        "body": { "type": "string", "description": "memo only: new text, replacing the old." },
+        "append": { "type": "string", "description": "memo only: text to add at the end." },
+        "edits": {
+          "type": "array",
+          "description": "memo only: replacements applied in order.",
+          "items": {
+            "type": "object",
+            "properties": {
+              "find": { "type": "string", "minLength": 1 },
+              "replace": { "type": "string" },
+              "all": { "type": "boolean", "description": "Replace every occurrence instead of requiring exactly one." }
+            },
+            "required": ["find", "replace"]
+          }
+        }
+      },
+      "required": ["id"]
+    },
+    "annotations": { "title": "Change a note", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "convert_note",
+    "title": "Convert a note to another kind",
+    "description": "Turn a note into another kind, keeping its place, size and stickers. memo→todo: each non-empty line becomes an item ('- [x] ...' starts done; a leading heading becomes the title). todo→memo: a markdown checklist ('- [ ] ...') shown as markdown; deadlines are dropped. memo/todo→link: the addresses on each line become bookmarks and the rest of the line their labels. link→memo or link→todo: one line per link. Image notes can't be converted. To change only how a memo is displayed (e.g. plain text → markdown), use update_note with `view`.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "id": { "type": "string" },
+        "to": { "type": "string", "enum": ["todo", "memo", "link"] },
+        "view": { "type": "string", "enum": ["plain", "markdown", "code", "json", "html"], "description": "When converting to a memo. Default markdown." },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Optional." }
+      },
+      "required": ["id", "to"]
+    },
+    "annotations": { "title": "Convert a note", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "edit_todo_items",
+    "title": "Edit todo items",
+    "description": "Add, change, tick off, remove or reorder items of a todo note in one call. Applied in this order: update, remove, add, order. Deadlines: `due` is ISO 8601 ('2026-12-01T18:00' is local time; add an offset otherwise; a date alone means the end of that day), null removes it; or `due_in_minutes` sets it that many minutes from now, like the app's timer.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "note_id": { "type": "string" },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Optional." },
+        "update": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "description": "Item id." },
+              "text": { "type": "string" },
+              "done": { "type": "boolean" },
+              "due": { "type": ["string", "null"] },
+              "due_in_minutes": { "type": "number" }
+            },
+            "required": ["id"]
+          }
+        },
+        "remove": { "type": "array", "items": { "type": "string" }, "description": "Item ids." },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "text": { "type": "string" },
+              "done": { "type": "boolean" },
+              "due": { "type": "string" },
+              "due_in_minutes": { "type": "number" },
+              "position": { "type": "integer", "minimum": 0, "description": "0-based index to insert at. Default: the end." }
+            },
+            "required": ["text"]
+          }
+        },
+        "order": { "type": "array", "items": { "type": "string" }, "description": "Item ids in their new order. Items not listed keep their relative order after these." }
+      },
+      "required": ["note_id"]
+    },
+    "annotations": { "title": "Edit todo items", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "edit_links",
+    "title": "Edit bookmarks",
+    "description": "Add, change, remove or reorder the bookmarks of a link note in one call. Applied in this order: update, remove, add, order. An address without a scheme gets https://.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "note_id": { "type": "string" },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Optional." },
+        "update": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": { "type": "string", "description": "Link id." },
+              "url": { "type": "string" },
+              "label": { "type": "string" }
+            },
+            "required": ["id"]
+          }
+        },
+        "remove": { "type": "array", "items": { "type": "string" }, "description": "Link ids." },
+        "add": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "url": { "type": "string" },
+              "label": { "type": "string" },
+              "position": { "type": "integer", "minimum": 0 }
+            },
+            "required": ["url"]
+          }
+        },
+        "order": { "type": "array", "items": { "type": "string" }, "description": "Link ids in their new order." }
+      },
+      "required": ["note_id"]
+    },
+    "annotations": { "title": "Edit bookmarks", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "delete_notes",
+    "title": "Delete notes",
+    "description": "Delete notes. On the canvas shown in the app the user can bring them back with Ctrl+Z; on other canvases deleting is permanent, so confirm with the user first. Stickers attached to a deleted note stay on the canvas.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "canvas": { "type": "string", "description": "Canvas id, name or file path. Optional." }
+      },
+      "required": ["ids"]
+    },
+    "annotations": { "title": "Delete notes", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": true, "openWorldHint": false }
+  },
+  {
+    "name": "transfer_notes",
+    "title": "Move notes to another canvas",
+    "description": "Move (or copy) notes from one canvas to another. Pictures of image notes go along. They land in a free spot on the target canvas, keeping their arrangement. Stickers stay behind.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "ids": { "type": "array", "items": { "type": "string" }, "minItems": 1 },
+        "to_canvas": { "type": "string", "description": "Target canvas id, name or file path." },
+        "canvas": { "type": "string", "description": "Source canvas. Optional." },
+        "copy": { "type": "boolean", "description": "Copy instead of move. Default false." }
+      },
+      "required": ["ids", "to_canvas"]
+    },
+    "annotations": { "title": "Move notes", "readOnlyHint": false, "destructiveHint": true, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "create_canvas",
+    "title": "Create a canvas",
+    "description": "Create a new, empty canvas file and open it as a tab. It is saved in Memojjang's folder inside the user's Documents unless `folder` is given. Never overwrites an existing file.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "folder": { "type": "string", "description": "Absolute folder path. Optional." },
+        "show": { "type": "boolean", "description": "Switch the app to the new canvas. Default false." }
+      },
+      "required": ["name"]
+    },
+    "annotations": { "title": "Create a canvas", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": false, "openWorldHint": false }
+  },
+  {
+    "name": "rename_canvas",
+    "title": "Rename a canvas",
+    "description": "Change a canvas's display name (shown on its tab and stored in the file). The file itself is not renamed.",
+    "inputSchema": {
+      "type": "object",
+      "properties": {
+        "canvas": { "type": "string", "description": "Canvas id, name or file path." },
+        "name": { "type": "string", "minLength": 1 }
+      },
+      "required": ["canvas", "name"]
+    },
+    "annotations": { "title": "Rename a canvas", "readOnlyHint": false, "destructiveHint": false, "idempotentHint": true, "openWorldHint": false }
+  }
+]

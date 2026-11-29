@@ -57,15 +57,22 @@ export function normalizeQuery(query: string): string {
 }
 
 export function searchNotes(query: string): SearchHit[] {
+  const { notes, noteIds } = useBoard.getState()
+  return searchIn(
+    noteIds.map((id) => notes[id]).filter((n): n is Note => Boolean(n)),
+    query,
+  )
+}
+
+/** 노트 목록에서 찾는다. 화면에 올라와 있지 않은 캔버스를 뒤질 때(AI 연결)도 같은 규칙을 쓴다. */
+export function searchIn(list: Note[], query: string): SearchHit[] {
   const needle = normalizeQuery(query)
   if (!needle) return []
 
-  const { notes, noteIds } = useBoard.getState()
   const hits: SearchHit[] = []
 
-  for (const id of noteIds) {
-    const note = notes[id]
-    if (!note) continue
+  for (const note of list) {
+    const id = note.id
 
     const parts = pieces(note)
     const match = firstMatch(parts, needle)

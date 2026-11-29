@@ -16,6 +16,7 @@ import {
 import { useBoard } from './boardStore'
 import { storage } from '../platform/storage'
 import {
+  canvasKey,
   emptyCanvas,
   readCanvas,
   releaseCanvasImages,
@@ -35,6 +36,9 @@ interface CanvasState {
   hydrated: boolean
   /** 파일을 읽고 쓰는 동안 탭을 잠근다. 연타로 두 캔버스가 섞이는 것을 막는다. */
   busy: boolean
+  /** 화면에 올리려다 읽지 못한 캔버스의 경로. 그 탭은 빈 보드로 떠 있지만 파일은 비어 있지 않을 수 있다.
+   *  사람은 알림을 보고 판단하지만, AI 는 못 본다 — AI 연결이 이 빈 보드를 읽고 고쳐 원래 파일을 덮지 않도록 남겨 둔다. */
+  unreadable: string | null
 
   activeCanvas: () => CanvasRef | null
   activePath: () => string | null
@@ -52,6 +56,9 @@ interface CanvasState {
   /** 탭 차례를 바꾼다. to 는 옮긴 뒤의 자리다. */
   moveCanvas: (id: string, to: number) => void
   revealActive: () => Promise<void>
+  /** 이미 있는 캔버스 파일을 탭으로 붙인다. 대화상자 없이 — AI 연결이 쓴다.
+   *  activate 가 아니면 지금 보는 화면은 그대로 둔다. 이미 열려 있으면 그 탭을 돌려준다. */
+  attachCanvas: (path: string, activate: boolean, name?: string) => Promise<CanvasRef>
 }
 
 /** 지금 캔버스를 파일에 쓴다. 자동 저장과 전환 직전 모두 이 함수를 지난다. */
@@ -144,7 +151,7 @@ function withExtension(path: string): string {
   return /\.json$/i.test(path) ? path : `${path}.${CANVAS_EXT}`
 }
 
-export const useCanvases = create<CanvasState>()((set, get) => {
+export const useCanvases = create<CanvasState>()((set, get, api) => {
   /** 파일을 읽어 화면에 올린다. 실패하면 사용자에게 알리고 false. */
   const loadInto = async (ref: CanvasRef): Promise<boolean> => {
     useBoard.getState().unhydrate()
@@ -153,9 +160,12 @@ export const useCanvases = create<CanvasState>()((set, get) => {
       if (!doc) {
         notify(t('canvas.notFound', { path: ref.path }), 'error')
         // 내용은 비워 두되 탭은 남긴다. 사용자가 파일을 되돌려 놓을 수도 있다.
+        set({ unreadable: ref.path })
         useBoard.getState().hydrate(null)
         return false
       }
+      // 보드를 올리는 순간 기다리던 AI 호출이 깨어난다. 그때는 이미 맞는 표시가 서 있어야 한다.
+      set({ unreadable: null })
       useBoard.getState().hydrate(doc)
       // 파일 안의 이름이 정본이다. 탭 이름과 어긋나면 파일 쪽을 따른다.
       const name = doc.name || ref.name
@@ -175,14 +185,30 @@ export const useCanvases = create<CanvasState>()((set, get) => {
       return true
     } catch (err) {
       notify(t('canvas.openFailed', { reason: describeError(err) }), 'error')
+      set({ unreadable: ref.path })
       useBoard.getState().hydrate(null)
       return false
     }
   }
 
+  /** 탭을 갈아 끼우는 중이면 끝날 때까지. 사람의 연타는 busy 면 버려도 되지만, AI 의 부탁은 버리면
+   *  "열었다" 고 답해 놓고 열지 않은 셈이 된다. 돌아온 뒤 곧바로(같은 차례 안에서) 다음 일을 시작해야
+   *  그 사이에 또 다른 전환이 끼어들지 못한다. */
+  const untilIdle = async (): Promise<void> => {
+    while (get().busy) {
+      await new Promise<void>((resolve) => {
+        const off = api.subscribe((s) => {
+          if (s.busy) return
+          off()
+          resolve()
+        })
+      })
+    }
+  }
+
   /** 경로 하나를 탭으로 올린다. 폴더에서 고른 것도, 최근 기록에서 고른 것도 여기로 모인다. */
   const openPath = async (path: string): Promise<void> => {
-    const already = get().canvases.find((c) => c.path === path)
+    const already = get().canvases.find((c) => canvasKey(c.path) === canvasKey(path))
     if (already) {
       await get().switchTo(already.id)
       return
@@ -208,6 +234,7 @@ export const useCanvases = create<CanvasState>()((set, get) => {
     recent: [],
     hydrated: false,
     busy: false,
+    unreadable: null,
 
     activeCanvas: () => {
       const { canvases, activeId } = get()
@@ -371,6 +398,29 @@ export const useCanvases = create<CanvasState>()((set, get) => {
       const ref = get().activeCanvas()
       if (!ref) return
       await files.reveal(ref.path).catch((err) => notify(describeError(err), 'error'))
+    },
+
+    attachCanvas: async (path, activate, name) => {
+      const find = () => get().canvases.find((c) => canvasKey(c.path) === canvasKey(path))
+      if (activate) {
+        await untilIdle()
+        await openPath(path)
+        const opened = find()
+        if (!opened) throw new Error(t('canvas.notFound', { path }))
+        return opened
+      }
+
+      const already = find()
+      if (already) return already
+      // 열기 전이라 파일 속 이름을 아직 모른다. 아는 이름이 있으면 그걸, 없으면 파일 이름을 쓴다.
+      // 화면에 올리는 순간 loadInto 가 파일 속 이름으로 맞춘다.
+      const ref: CanvasRef = { id: newId(), path, name: name || stemOf(path) || baseName(path) }
+      set((s) => ({
+        canvases: [...s.canvases, ref],
+        recent: remember(s.recent, { path, name: ref.name, at: Date.now() }),
+      }))
+      await persistWorkspace()
+      return ref
     },
   }
 })

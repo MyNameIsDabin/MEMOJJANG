@@ -225,6 +225,25 @@
   user-select: text;
 }
 
+/* AI 연결 등록 명령. 그대로 붙여 넣는 글이라 줄 모양을 지키고, 고정폭으로 보여 따옴표·공백을 놓치지 않게 한다. */
+.settings__copy {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+}
+
+.settings__copy .btn {
+  margin-top: 8px;
+  flex: none;
+}
+
+.settings__code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  font-family: 'GalmuriMono11', monospace;
+}
+
 /* ── 글꼴 고르기 ────────────────────────────────────────────────────── */
 
 .settings__fonts {

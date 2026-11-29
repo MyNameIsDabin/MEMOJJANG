@@ -6,6 +6,7 @@ import {
   SCALE_OPTIONS,
   fontOptions,
   useSettings,
+  type McpAccess,
   type Settings,
 } from '../store/settingsStore'
 import { THEME_OPTIONS } from '../theme/palette'
@@ -17,9 +18,11 @@ import { useCanvases } from '../store/canvasStore'
 import { storage } from '../platform/storage'
 import { isTauri } from '../platform/env'
 import { getAutostart, setAutostart } from '../platform/window'
+import { mcpLaunchPath } from '../platform/mcp'
+import { copyText } from '../platform/clipboard'
 import { describeError, notify } from './toast'
 import { HotkeyField } from './HotkeyField'
-import { LOCALES, useT } from '../i18n'
+import { LOCALES, useT, type MessageKey } from '../i18n'
 import './settings.css'
 
 export function SettingsPanel({ onClose }: { onClose: () => void }) {
@@ -218,6 +221,8 @@ export function SettingsPanel({ onClose }: { onClose: () => void }) {
             />
           </Section>
 
+          <McpSection />
+
           <Section title={say('settings.storage')}>
             <p className="settings__note">
               {isTauri() ? say('settings.storageNote') : say('settings.storageBrowser')}
@@ -334,6 +339,76 @@ function AutostartCheck() {
       onChange={toggle}
       note={ready ? say('settings.autostartNote') : say('settings.autostartChecking')}
     />
+  )
+}
+
+/** AI 연결(MCP). 켜는 단추와 함께, AI 앱에 등록하는 데 필요한 것을 그대로 복사할 수 있게 내놓는다.
+ *  등록 명령에는 이 실행 파일의 실제 자리가 들어가야 한다 — 사람이 경로를 찾아 적게 두면 거기서 막힌다. */
+function McpSection() {
+  const say = useT()
+  const access = useSettings((st) => st.mcpAccess)
+  const set = useSettings((st) => st.set)
+  const [exe, setExe] = useState<string | null>(null)
+
+  useEffect(() => {
+    let alive = true
+    void mcpLaunchPath().then((path) => alive && setExe(path))
+    return () => {
+      alive = false
+    }
+  }, [])
+
+  const program = exe ?? 'memojjang.exe'
+  const cli = `claude mcp add --scope user memojjang -- "${program}" mcp`
+  const desktop = JSON.stringify({ mcpServers: { memojjang: { command: program, args: ['mcp'] } } }, null, 2)
+  const notes: Record<McpAccess, MessageKey> = {
+    off: 'settings.mcpOffNote',
+    read: 'settings.mcpReadNote',
+    full: 'settings.mcpFullNote',
+  }
+
+  return (
+    <Section title={say('settings.mcp')}>
+      <p className="settings__note">{say('settings.mcpNote')}</p>
+      <div className="settings__row">
+        <Segmented
+          value={access}
+          options={[
+            { value: 'off' as const, label: say('settings.mcpOff') },
+            { value: 'read' as const, label: say('settings.mcpRead') },
+            { value: 'full' as const, label: say('settings.mcpFull') },
+          ]}
+          onChange={(v) => set('mcpAccess', v)}
+        />
+      </div>
+      <p className="settings__note">{say(notes[access])}</p>
+      {!isTauri() && <p className="settings__note">{say('settings.mcpBrowser')}</p>}
+      {access !== 'off' && (
+        <>
+          <p className="settings__note">{say('settings.mcpClaudeCode')}</p>
+          <CopyBlock text={cli} />
+          <p className="settings__note">{say('settings.mcpDesktop')}</p>
+          <CopyBlock text={desktop} />
+          <p className="settings__note">{say('settings.mcpTray')}</p>
+        </>
+      )}
+    </Section>
+  )
+}
+
+function CopyBlock({ text }: { text: string }) {
+  const say = useT()
+  const copy = () =>
+    copyText(text)
+      .then(() => notify(say('settings.mcpCopied')))
+      .catch((err) => notify(describeError(err), 'error'))
+  return (
+    <div className="settings__copy">
+      <pre className="settings__path settings__code">{text}</pre>
+      <button type="button" className="btn" onClick={copy}>
+        {say('settings.mcpCopy')}
+      </button>
+    </div>
   )
 }
 
